@@ -1,7 +1,8 @@
 """Deepy Claude Fix: deixa o motor "Claude Code (external)" do Deepy aceitar as ferramentas do WanGP.
 
 Envolve claude_agent_sdk.tool, o ponto por onde o WanGP registra cada ferramenta para o Claude, e tira
-oneOf/anyOf/allOf do topo do esquema (ver schema.py). Não altera nenhum arquivo do WanGP.
+oneOf/anyOf/allOf do topo do esquema (ver schema.py). Também faz o Claude Code do Deepy carregar só as
+ferramentas do WanGP (--strict-mcp-config, sem os conectores da conta). Não altera nenhum arquivo do WanGP.
 GET /deepy-claude-fix/status mostra se a correção está ativa e quais ferramentas ela ajustou.
 """
 import functools
@@ -56,14 +57,27 @@ def _watch_options() -> None:
     @functools.wraps(original)
     def _options(self, sdk, system_prompt, mcp_servers, allowed_tools, *args, **kwargs):
         options = original(self, sdk, system_prompt, mcp_servers, allowed_tools, *args, **kwargs)
+        _only_wangp_tools(options)
         STATE["options"] = {"mcp_servers": sorted(mcp_servers or {}), "allowed_tools": len(allowed_tools or []),
                             "setting_sources": getattr(options, "setting_sources", "?"),
                             "strict_mcp_config": getattr(options, "strict_mcp_config", "?"),
-                            "extra_args": getattr(options, "extra_args", "?")}
+                            "extra_args": getattr(options, "extra_args", "?"),
+                            "env": sorted((getattr(options, "env", None) or {}).items())}
         return options
 
     setattr(_options, PATCHED_FLAG, True)
     ClaudeBackend._options = _options
+
+
+def _only_wangp_tools(options) -> None:
+    """O Claude Code do PC também carrega os conectores MCP da conta (claude.ai) e os da configuração local; um deles
+    traz oneOf no topo do esquema e a API recusa a chamada inteira. O Deepy só usa as ferramentas do WanGP."""
+    extra = getattr(options, "extra_args", None)
+    if isinstance(extra, dict):
+        extra.setdefault("strict-mcp-config", None)
+    env = getattr(options, "env", None)
+    if isinstance(env, dict):
+        env.setdefault("ENABLE_CLAUDEAI_MCP_SERVERS", "false")
 
 
 def create_web_app():

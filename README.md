@@ -14,3 +14,9 @@ O WanGP usa `oneOf` no topo do esquema de algumas ferramentas (`info`, `move`, `
 
 ## Instalação
 No WanGP: **Apps & PlugIn Manager → Install from URL** → URL deste repositório → reiniciar.
+
+## Conectores da conta
+O Claude Code do PC também carrega os conectores MCP da conta claude.ai e os da configuração local. Se um deles tiver `oneOf` no topo de um esquema, a API recusa a chamada inteira. Por isso o plugin faz o Claude Code do Deepy usar **só as ferramentas do WanGP** (`--strict-mcp-config` e `ENABLE_CLAUDEAI_MCP_SERVERS=false`). O Claude Code usado fora do WanGP não muda.
+
+## Diagnóstico
+`GET /deepy-claude-fix/status` mostra se a correção está ativa, quantas ferramentas passaram, quais foram ajustadas e as opções enviadas ao Claude Code.
