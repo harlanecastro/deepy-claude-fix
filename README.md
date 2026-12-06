@@ -1,0 +1,16 @@
+# Deepy Claude Fix (plugin do WanGP)
+
+Com o motor **Claude Code (external)** no Deepy, toda tarefa falha com:
+
+> `tools.N.custom.input_schema: input_schema does not support oneOf, allOf, or anyOf at the top level`
+
+O WanGP usa `oneOf` no topo do esquema de algumas ferramentas (`info`, `move`, `copy`, `delete`, `mkdir`, `inspect_media`) para dizer "informe `path` **ou** `paths`", e a API da Anthropic recusa isso.
+
+## Como funciona
+- Envolve `claude_agent_sdk.tool`, por onde o WanGP registra cada ferramenta para o Claude.
+- Tira `oneOf`/`anyOf`/`allOf` do topo do esquema e escreve a regra no fim da descrição (ex.: `Supply exactly one of: path | paths.`).
+- O WanGP continua validando a chamada quando a ferramenta roda.
+- Não altera arquivos do WanGP; sem o `claude-agent-sdk` instalado, não faz nada.
+
+## Instalação
+No WanGP: **Apps & PlugIn Manager → Install from URL** → URL deste repositório → reiniciar.
