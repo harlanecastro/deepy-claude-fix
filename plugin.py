@@ -2,14 +2,18 @@
 
 Envolve claude_agent_sdk.tool, o ponto por onde o WanGP registra cada ferramenta para o Claude, e tira
 oneOf/anyOf/allOf do topo do esquema (ver schema.py). Não altera nenhum arquivo do WanGP.
+GET /deepy-claude-fix/status mostra se a correção está ativa e quais ferramentas ela ajustou.
 """
 import functools
+import time
 
 from shared.utils.plugins import WAN2GPPlugin
 
-from .schema import sanitize
+from .schema import COMBINERS, sanitize
 
 PATCHED_FLAG = "_deepy_claude_fix"
+WEB_PATH = "/deepy-claude-fix"
+STATE = {"patch": "não aplicado", "tools_seen": 0, "fixed": [], "last_tool_at": None, "options": None}
 
 
 def patch_sdk() -> str:
@@ -25,12 +29,53 @@ def patch_sdk() -> str:
 
     @functools.wraps(original)
     def tool(name, description, input_schema, *args, **kwargs):
+        had = [key for key in COMBINERS if isinstance(input_schema, dict) and key in input_schema]
         input_schema, description = sanitize(input_schema, description)
+        STATE["tools_seen"] += 1
+        STATE["last_tool_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        if had and name not in STATE["fixed"]:
+            STATE["fixed"].append(name)
         return original(name, description, input_schema, *args, **kwargs)
 
     setattr(tool, PATCHED_FLAG, True)
     sdk.tool = tool
+    _watch_options()
     return "aplicado"
+
+
+def _watch_options() -> None:
+    """Guarda, para o diagnóstico, que servidores MCP e fontes de configuração o Claude Code recebe."""
+    try:
+        from shared.remote_llm.claude_backend import ClaudeBackend
+    except Exception:
+        return
+    original = ClaudeBackend._options
+    if getattr(original, PATCHED_FLAG, False):
+        return
+
+    @functools.wraps(original)
+    def _options(self, sdk, system_prompt, mcp_servers, allowed_tools, *args, **kwargs):
+        options = original(self, sdk, system_prompt, mcp_servers, allowed_tools, *args, **kwargs)
+        STATE["options"] = {"mcp_servers": sorted(mcp_servers or {}), "allowed_tools": len(allowed_tools or []),
+                            "setting_sources": getattr(options, "setting_sources", "?"),
+                            "strict_mcp_config": getattr(options, "strict_mcp_config", "?"),
+                            "extra_args": getattr(options, "extra_args", "?")}
+        return options
+
+    setattr(_options, PATCHED_FLAG, True)
+    ClaudeBackend._options = _options
+
+
+def create_web_app():
+    from fastapi import FastAPI
+
+    app = FastAPI()
+
+    @app.get("/status")
+    def status():
+        return STATE
+
+    return app
 
 
 class DeepyClaudeFixPlugin(WAN2GPPlugin):
@@ -40,6 +85,11 @@ class DeepyClaudeFixPlugin(WAN2GPPlugin):
         self.description = "Esquemas das ferramentas do WanGP aceitos pelo motor Claude Code do Deepy."
         self.type = ["extension"]
         try:
-            print(f"[deepy-claude-fix] {patch_sdk()}")
+            STATE["patch"] = patch_sdk()
         except Exception as exc:  # um erro aqui não pode impedir o WanGP de abrir
-            print(f"[deepy-claude-fix] correção desativada: {exc}")
+            STATE["patch"] = f"correção desativada: {exc}"
+        print(f"[deepy-claude-fix] {STATE['patch']}")
+        try:
+            self.register_web_app(WEB_PATH, create_web_app)
+        except Exception as exc:
+            print(f"[deepy-claude-fix] diagnóstico indisponível: {exc}")

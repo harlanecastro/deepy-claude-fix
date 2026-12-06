@@ -1,7 +1,7 @@
 {
   "name": "Deepy Claude Fix",
   "author": "Harlane Castro",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Faz o motor Claude Code (external) do Deepy aceitar as ferramentas do WanGP: tira oneOf/anyOf/allOf do topo dos esquemas, que a API da Anthropic recusa.",
   "date": "2026-12-06T12:00",
   "wan2gp_version": "20.30",
